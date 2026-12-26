@@ -303,6 +303,53 @@ h4 {
   width: 100%;
 }
 
+/* --- Eintippen --- */
+
+.question-example {
+  margin-top: 14px;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+.typing-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+}
+
+.typing-input {
+  width: 100%;
+  padding: 16px 20px;
+  font: inherit;
+  font-size: 1.15rem;
+  color: var(--text-primary);
+  background: var(--bg-secondary);
+  border: 2px solid rgba(255,255,255,0.2);
+  border-radius: var(--radius);
+}
+
+.typing-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.typing-input::placeholder {
+  color: var(--text-secondary);
+}
+
+.typing-hint {
+  color: var(--warning);
+  font-weight: 600;
+  text-align: center;
+}
+
+.typed-answer {
+  font-size: 1.1rem;
+  color: var(--wrong);
+  overflow-wrap: anywhere;
+}
+
 /* --- Progress Bar --- */
 
 .progress-section {
@@ -493,6 +540,8 @@ h4 {
 .theme-due {
   font-size: 0.9rem;
   color: var(--text-secondary);
+  text-align: right;
+  line-height: 1.4;
 }
 
 .button-row {

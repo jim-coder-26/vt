@@ -23,7 +23,11 @@ export function generateQuestion(correctVocab, allVocab) {
 }
 
 function generateDistractors(correctVocab, allVocab, count) {
-  const available = allVocab.filter(v => v.id !== correctVocab.id);
+  // Alles ausschließen, was für dieses deutsche Wort ebenfalls richtig wäre
+  const correctAnswers = new Set(
+    allVocab.filter(v => v.deutsch === correctVocab.deutsch).map(v => v.englisch)
+  );
+  const available = allVocab.filter(v => !correctAnswers.has(v.englisch));
 
   // Priorität 1: Gleiches Thema + gleiche Wortart
   const sameThemeWortart = available.filter(
@@ -54,10 +58,11 @@ function generateDistractors(correctVocab, allVocab, count) {
 
   for (const pool of pools) {
     if (selected.length >= count) break;
-    const shuffled = shuffle(pool);
-    const needed = count - selected.length;
-    selected.push(...shuffled.slice(0, needed));
+    for (const { englisch } of shuffle(pool)) {
+      if (selected.length >= count) break;
+      if (!selected.includes(englisch)) selected.push(englisch);
+    }
   }
 
-  return selected.slice(0, count).map(v => v.englisch);
+  return selected;
 }

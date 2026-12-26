@@ -1,6 +1,9 @@
 // Vokabeltrainer PWA - Haupt-App
 
-import { initDB, loadAllProgress, saveProgress, initializeAllProgress, resetProgress } from './db.js';
+import {
+  initDB, loadAllProgress, saveProgress, initializeAllProgress, resetProgress,
+  loadLearningDays, saveLearningDay, clearLearningDays
+} from './db.js';
 import {
   getDueVocabulary, getDueCount, processAnswer,
   getBoxDistribution, getLearnedCount, getStreak,
@@ -9,8 +12,13 @@ import {
 } from './leitner.js';
 import { generateQuestion } from './quiz.js';
 import {
+  getTypingCounts, getTypingRound, getAcceptedAnswers,
+  checkTypedAnswer, applyTypingResult, getTypingStatistics
+} from './tippen.js';
+import {
   renderMainMenu, renderThemeSelection, renderLearningScreen,
-  renderFeedback, renderSessionComplete, renderProgressDashboard,
+  renderFeedback, renderTypingScreen, renderTypingFeedback,
+  renderSessionComplete, renderProgressDashboard,
   renderResetDialog, renderConfirmDialog, renderLoading
 } from './ui.js';
 
@@ -58,18 +66,22 @@ function showMainMenu() {
   session = null;
   const stats = getStatistics(allVocab, progressMap);
   const dueCount = getDueCount(allVocab, progressMap);
-  const streak = getStreak(progressMap);
+  const streak = getStreak(progressMap, loadLearningDays());
   const recommendation = getDailyRecommendation(dueCount);
-  app.innerHTML = renderMainMenu(stats, dueCount, streak, recommendation);
+  if (stats.gelernt === stats.total) {
+    recommendation.recommendation = 'Alle Vokabeln gelernt! Übe sie jetzt aktiv mit Eintippen.';
+  }
+  const typingCounts = getTypingCounts(allVocab, progressMap);
+  app.innerHTML = renderMainMenu(stats, dueCount, streak, recommendation, typingCounts);
 }
 
 function showThemeSelection() {
-  const themes = [
-    { label: 'Alle Themen', value: '', dueCount: getDueCount(allVocab, progressMap) },
-    { label: 'Business', value: 'Business', dueCount: getDueCount(allVocab, progressMap, 'Business') },
-    { label: 'Alltag', value: 'Alltag', dueCount: getDueCount(allVocab, progressMap, 'Alltag') },
-    { label: 'Reisen', value: 'Reisen', dueCount: getDueCount(allVocab, progressMap, 'Reisen') }
-  ];
+  const themes = ['', 'Business', 'Alltag', 'Reisen'].map(value => ({
+    label: value || 'Alle Themen',
+    value,
+    dueCount: getDueCount(allVocab, progressMap, value),
+    typing: getTypingCounts(allVocab, progressMap, value)
+  }));
   app.innerHTML = renderThemeSelection(themes);
 }
 
@@ -98,6 +110,26 @@ function startLearning(theme) {
   showQuestion();
 }
 
+function startTyping(theme) {
+  const queue = getTypingRound(allVocab, progressMap, theme);
+
+  if (queue.length === 0) {
+    showNoVocabMessage();
+    return;
+  }
+
+  session = {
+    mode: 'typing',
+    theme,
+    queue,
+    currentIndex: 0,
+    stats: { correct: 0, wrong: 0 },
+    typing: null
+  };
+
+  showQuestion();
+}
+
 function showNoVocabMessage() {
   app.innerHTML = `
     <div class="screen no-vocab">
@@ -117,6 +149,13 @@ function showQuestion() {
   }
 
   const vocab = session.queue[session.currentIndex];
+
+  if (session.mode === 'typing') {
+    session.typing = { answered: false, retried: false, previous: null };
+    showTypingInput();
+    return;
+  }
+
   const questionData = generateQuestion(vocab, allVocab);
   session.currentQuestion = questionData;
 
@@ -151,6 +190,7 @@ async function handleAnswer(selectedIndex) {
   const updated = processAnswer(vocab.id, isCorrect, progressMap);
   if (updated) {
     await saveProgress(updated);
+    saveLearningDay();
   }
 
   // Check milestone
@@ -164,6 +204,67 @@ async function handleAnswer(selectedIndex) {
     vocab,
     milestoneMsg
   );
+}
+
+// --- Eintippen ---
+
+function showTypingInput(retryInput = null) {
+  app.innerHTML = renderTypingScreen(
+    session.queue[session.currentIndex],
+    session.currentIndex,
+    session.queue.length,
+    retryInput
+  );
+  const field = document.querySelector('.typing-input');
+  field.focus();
+  field.setSelectionRange(field.value.length, field.value.length);
+}
+
+async function handleTypedAnswer(input) {
+  if (!session || !session.typing || session.typing.answered) return;
+
+  const { typing } = session;
+  const vocab = session.queue[session.currentIndex];
+  const accepted = getAcceptedAnswers(vocab, allVocab);
+  const result = checkTypedAnswer(input, accepted);
+
+  // Bei einem Tippfehler gibt es einen zweiten Versuch
+  if (result === 'close' && !typing.retried) {
+    typing.retried = true;
+    showTypingInput(input);
+    return;
+  }
+
+  typing.answered = true;
+  const isCorrect = result === 'correct';
+  const progress = progressMap.get(vocab.id);
+  typing.previous = progress.tippen;
+  progress.tippen = applyTypingResult(typing.previous, isCorrect);
+
+  const key = isCorrect ? 'correct' : 'wrong';
+  session.stats[key]++;
+  todayStats[key]++;
+
+  app.innerHTML = renderTypingFeedback(isCorrect, input, accepted, vocab);
+
+  await saveProgress(progress);
+  saveLearningDay();
+}
+
+// Falsch gewertete Antwort nachträglich als richtig zählen
+async function overrideTypedAnswer() {
+  if (!session || !session.typing || !session.typing.answered) return;
+
+  const progress = progressMap.get(session.queue[session.currentIndex].id);
+  progress.tippen = applyTypingResult(session.typing.previous, true);
+
+  for (const stats of [session.stats, todayStats]) {
+    stats.wrong--;
+    stats.correct++;
+  }
+
+  nextQuestion();
+  await saveProgress(progress);
 }
 
 function nextQuestion() {
@@ -181,15 +282,18 @@ function showSessionComplete() {
     showMainMenu();
     return;
   }
-  app.innerHTML = renderSessionComplete(session.stats.correct, session.stats.wrong);
+  const canRepeatTyping = session.mode === 'typing'
+    && getTypingRound(allVocab, progressMap, session.theme).length > 0;
+  app.innerHTML = renderSessionComplete(session.stats.correct, session.stats.wrong, canRepeatTyping);
 }
 
 function showProgressDashboard() {
   const stats = getStatistics(allVocab, progressMap);
   const boxDist = getBoxDistribution(progressMap);
-  const streak = getStreak(progressMap);
+  const streak = getStreak(progressMap, loadLearningDays());
   const themeStats = getThemeStatistics(allVocab, progressMap);
-  app.innerHTML = renderProgressDashboard(stats, boxDist, streak, todayStats, themeStats);
+  const typingStats = getTypingStatistics(progressMap);
+  app.innerHTML = renderProgressDashboard(stats, boxDist, streak, todayStats, themeStats, typingStats);
 }
 
 function showResetDialog() {
@@ -210,6 +314,8 @@ async function executeReset() {
   for (const entry of resetEntries) {
     progressMap.set(entry.vokabel_id, entry);
   }
+
+  if (!pendingResetTheme) clearLearningDays();
 
   pendingResetTheme = null;
   showMainMenu();
@@ -236,6 +342,23 @@ app.addEventListener('click', (e) => {
       startLearning(theme);
       break;
     }
+    case 'start-typing':
+      startTyping('');
+      break;
+    case 'start-theme-typing': {
+      const checked = document.querySelector('input[name="theme"]:checked');
+      startTyping(checked ? checked.value : '');
+      break;
+    }
+    case 'repeat-typing':
+      startTyping(session ? session.theme : '');
+      break;
+    case 'typing-unknown':
+      handleTypedAnswer('');
+      break;
+    case 'typing-override':
+      overrideTypedAnswer();
+      break;
     case 'answer':
       handleAnswer(parseInt(btn.dataset.index));
       break;
@@ -271,6 +394,13 @@ app.addEventListener('click', (e) => {
   }
 });
 
+app.addEventListener('submit', (e) => {
+  if (e.target.dataset.form !== 'typing') return;
+  e.preventDefault();
+  const input = e.target.elements.answer.value.trim();
+  if (input) handleTypedAnswer(input);
+});
+
 // Keyboard shortcuts
 document.addEventListener('keydown', (e) => {
   // Learning screen: 1-4 for answers
@@ -286,9 +416,11 @@ document.addEventListener('keydown', (e) => {
   }
 
   // Enter for "Weiter"
-  if (e.key === 'Enter') {
+  // (gedrückt gehaltene Taste ignorieren; fokussierte Buttons reagieren selbst)
+  if (e.key === 'Enter' && !e.repeat && !e.target.closest('button')) {
     const nextBtn = document.querySelector('[data-action="next-question"]');
     if (nextBtn) {
+      e.preventDefault(); // sonst löst Enter auch das neue Eingabefeld aus
       nextQuestion();
       return;
     }

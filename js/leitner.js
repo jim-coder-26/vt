@@ -1,6 +1,6 @@
 // Leitner Spaced Repetition System (5 Boxen)
 
-const BOX_INTERVALS = {
+export const BOX_INTERVALS = {
   1: 1,    // täglich
   2: 2,    // alle 2 Tage
   3: 7,    // wöchentlich
@@ -25,14 +25,20 @@ const MILESTONE_MESSAGES = {
   1500: 'ALLE 1500 Vokabeln gelernt! Herzlichen Glückwunsch!'
 };
 
-function todayStr() {
-  return new Date().toISOString().split('T')[0];
+// Datum als JJJJ-MM-TT in Ortszeit (toISOString würde nach UTC umrechnen)
+function formatDate(date) {
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${month}-${day}`;
 }
 
-function addDays(dateStr, days) {
-  const d = new Date(dateStr + 'T00:00:00');
-  d.setDate(d.getDate() + days);
-  return d.toISOString().split('T')[0];
+export function todayStr() {
+  return formatDate(new Date());
+}
+
+export function addDays(dateStr, days) {
+  const [year, month, day] = dateStr.split('-').map(Number);
+  return formatDate(new Date(year, month - 1, day + days));
 }
 
 export function getDueVocabulary(allVocab, progressMap, theme) {
@@ -100,8 +106,10 @@ export function getLearnedCount(progressMap) {
   return count;
 }
 
-export function getStreak(progressMap) {
-  const lernDaten = new Set();
+// learningDays: gespeicherte Lerntage. Die Vokabeln allein reichen nicht, weil
+// letzte_wiederholung bei jeder neuen Antwort überschrieben wird.
+export function getStreak(progressMap, learningDays = []) {
+  const lernDaten = new Set(learningDays);
   for (const p of progressMap.values()) {
     if (p.richtig_gesamt > 0 || p.falsch_gesamt > 0) {
       lernDaten.add(p.letzte_wiederholung);

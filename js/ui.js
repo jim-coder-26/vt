@@ -22,7 +22,16 @@ const THEME_COLORS = {
   Reisen: '#4CAF50'
 };
 
-export function renderMainMenu(stats, dueCount, streak, recommendation) {
+function escapeHtml(text) {
+  const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+  return text.replace(/[&<>"']/g, c => entities[c]);
+}
+
+export function renderMainMenu(stats, dueCount, streak, recommendation, typingCounts) {
+  // Sind keine Karten fällig, ist Eintippen der naheliegende nächste Schritt
+  const learnClass = dueCount > 0 ? 'btn-primary btn-large' : 'btn-secondary';
+  const typingClass = dueCount > 0 ? 'btn-secondary' : 'btn-primary btn-large';
+
   return `
     <div class="screen main-menu">
       <h1 class="app-title">Vokabeltrainer B2</h1>
@@ -32,6 +41,10 @@ export function renderMainMenu(stats, dueCount, streak, recommendation) {
         <div class="stat-row">
           <span>Heute fällig</span>
           <span class="stat-value accent">${dueCount}</span>
+        </div>
+        <div class="stat-row">
+          <span>Eintippen</span>
+          <span class="stat-value">${typingCounts.due} fällig, ${typingCounts.fresh} neu</span>
         </div>
         <div class="stat-row">
           <span>Lernziel</span>
@@ -49,7 +62,8 @@ export function renderMainMenu(stats, dueCount, streak, recommendation) {
       </div>
 
       <div class="menu-buttons">
-        <button class="btn btn-primary btn-large" data-action="start-learning">Lernen starten</button>
+        <button class="btn ${learnClass}" data-action="start-learning">Lernen starten</button>
+        <button class="btn ${typingClass}" data-action="start-typing">Eintippen üben</button>
         <button class="btn btn-secondary" data-action="show-themes">Thema wählen</button>
         <button class="btn btn-secondary" data-action="show-progress">Fortschritt anzeigen</button>
         <button class="btn btn-danger-outline" data-action="show-reset">Fortschritt zurücksetzen</button>
@@ -64,7 +78,7 @@ export function renderThemeSelection(themes) {
       <input type="radio" name="theme" value="${t.value}" ${t.value === '' ? 'checked' : ''}>
       <div class="theme-card">
         <span class="theme-name">${t.label}</span>
-        <span class="theme-due">${t.dueCount} fällig</span>
+        <span class="theme-due">${t.dueCount} fällig<br>Eintippen: ${t.typing.due} fällig, ${t.typing.fresh} neu</span>
       </div>
     </label>
   `).join('');
@@ -77,6 +91,7 @@ export function renderThemeSelection(themes) {
       </div>
       <div class="button-row">
         <button class="btn btn-primary" data-action="start-theme-learning">Lernen starten</button>
+        <button class="btn btn-primary" data-action="start-theme-typing">Eintippen üben</button>
         <button class="btn btn-secondary" data-action="back-to-menu">Zurück</button>
       </div>
     </div>
@@ -151,7 +166,79 @@ export function renderFeedback(isCorrect, correctAnswer, selectedIndex, vocab, m
   `;
 }
 
-export function renderSessionComplete(correct, wrong) {
+export function renderTypingScreen(vocab, current, total, retryInput = null) {
+  const progressPercent = total > 0 ? Math.round(current / total * 100) : 0;
+  const isRetry = retryInput !== null;
+
+  return `
+    <div class="screen learning-screen">
+      <div class="progress-section">
+        <div class="progress-text">${current + 1} / ${total}</div>
+        <div class="progress-bar">
+          <div class="progress-fill" style="width: ${progressPercent}%"></div>
+        </div>
+      </div>
+
+      <div class="question-card">
+        <div class="question-word">${vocab.deutsch}</div>
+        <div class="question-meta">${vocab.wortart}</div>
+        <div class="question-example">${vocab.beispielsatz_de}</div>
+      </div>
+
+      <form class="typing-form" data-form="typing">
+        ${isRetry ? '<div class="typing-hint" role="status">Fast richtig! Prüfe die Schreibweise.</div>' : ''}
+        <input class="typing-input" name="answer" type="text" lang="en"
+          aria-label="Englische Übersetzung" placeholder="Englische Übersetzung"
+          value="${isRetry ? escapeHtml(retryInput) : ''}"
+          autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="done">
+        <button type="submit" class="btn btn-primary btn-large">Prüfen</button>
+        <button type="button" class="btn btn-secondary" data-action="typing-unknown">Weiß ich nicht</button>
+      </form>
+
+      <button class="btn btn-text" data-action="end-session">Session beenden</button>
+    </div>
+  `;
+}
+
+export function renderTypingFeedback(isCorrect, input, acceptedAnswers, vocab) {
+  const typedHtml = !isCorrect && input ? `
+      <div class="correct-answer-display">
+        <span class="answer-label">Deine Antwort:</span>
+        <span class="typed-answer">${escapeHtml(input)}</span>
+      </div>
+  ` : '';
+
+  // Synonyme, die nicht in der Liste stehen, kann nur der Lernende selbst bewerten
+  const overrideHtml = !isCorrect && input ? `
+      <button class="btn btn-secondary" data-action="typing-override">Meine Antwort stimmt auch</button>
+  ` : '';
+
+  return `
+    <div class="screen feedback-screen">
+      <div class="feedback-badge ${isCorrect ? 'correct' : 'wrong'}">
+        <span class="feedback-icon">${isCorrect ? '✓' : '✗'}</span>
+        <span class="feedback-text">${isCorrect ? 'Richtig!' : 'Noch nicht'}</span>
+      </div>
+
+      ${typedHtml}
+
+      <div class="correct-answer-display">
+        <span class="answer-label">${vocab.deutsch}</span>
+        <span class="answer-word">${acceptedAnswers.join(' / ')}</span>
+      </div>
+
+      <div class="example-card">
+        <div class="example-de">${vocab.beispielsatz_de}</div>
+        <div class="example-en">${vocab.beispielsatz_en}</div>
+      </div>
+
+      <button class="btn btn-primary btn-large" data-action="next-question">Weiter</button>
+      ${overrideHtml}
+    </div>
+  `;
+}
+
+export function renderSessionComplete(correct, wrong, canRepeatTyping = false) {
   const total = correct + wrong;
   const percentage = total > 0 ? Math.round(correct / total * 1000) / 10 : 0;
 
@@ -192,15 +279,16 @@ export function renderSessionComplete(correct, wrong) {
         </div>
       </div>
 
-      <button class="btn btn-primary btn-large" data-action="back-to-menu">Zum Hauptmenü</button>
+      ${canRepeatTyping ? '<button class="btn btn-primary btn-large" data-action="repeat-typing">Noch eine Runde</button>' : ''}
+      <button class="btn ${canRepeatTyping ? 'btn-secondary' : 'btn-primary btn-large'}" data-action="back-to-menu">Zum Hauptmenü</button>
     </div>
   `;
 }
 
-export function renderProgressDashboard(stats, boxDist, streak, todayStats, themeStats) {
+function renderBoxBars(boxDist) {
   const maxBox = Math.max(...Object.values(boxDist), 1);
 
-  const boxBars = [1, 2, 3, 4, 5].map(box => {
+  return [1, 2, 3, 4, 5].map(box => {
     const count = boxDist[box] || 0;
     const pct = Math.round(count / maxBox * 100);
     return `
@@ -213,7 +301,9 @@ export function renderProgressDashboard(stats, boxDist, streak, todayStats, them
       </div>
     `;
   }).join('');
+}
 
+export function renderProgressDashboard(stats, boxDist, streak, todayStats, themeStats, typingStats) {
   const todayTotal = todayStats.correct + todayStats.wrong;
   const todayRate = todayTotal > 0
     ? Math.round(todayStats.correct / todayTotal * 1000) / 10
@@ -238,7 +328,16 @@ export function renderProgressDashboard(stats, boxDist, streak, todayStats, them
       <div class="dashboard-section">
         <h3>Box-Verteilung</h3>
         <div class="box-distribution">
-          ${boxBars}
+          ${renderBoxBars(boxDist)}
+        </div>
+      </div>
+
+      <div class="dashboard-section">
+        <h3>Eintippen</h3>
+        <div class="box-distribution">
+          ${renderBoxBars(typingStats.boxes)}
+          <div class="theme-detail">Geübt: ${typingStats.practiced}/${stats.total} | Erfolgsquote: ${typingStats.rate}%</div>
+          <div class="theme-detail">Richtig: ${typingStats.correct} | Falsch: ${typingStats.wrong}</div>
         </div>
       </div>
 

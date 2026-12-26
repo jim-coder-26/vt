@@ -1,4 +1,8 @@
-const CACHE_NAME = 'vokabeltrainer-v1';
+// Bei neuen oder entfernten Dateien ASSETS anpassen und die Versionsnummer erhöhen.
+// Geänderte Inhalte kommen auch ohne neue Versionsnummer an (Netzwerk zuerst).
+const CACHE_PREFIX = 'vokabeltrainer-';
+const CACHE_NAME = CACHE_PREFIX + 'v2';
+const NETWORK_TIMEOUT_MS = 4000;
 
 const ASSETS = [
   './',
@@ -8,6 +12,7 @@ const ASSETS = [
   './js/db.js',
   './js/leitner.js',
   './js/quiz.js',
+  './js/tippen.js',
   './js/ui.js',
   './data/vokabeln.json',
   './manifest.json',
@@ -15,38 +20,51 @@ const ASSETS = [
   './icons/icon-512.png'
 ];
 
-// Install: Cache alle Assets
+// Install: Alle Assets frisch vom Server cachen
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS))
+    caches.open(CACHE_NAME).then((cache) =>
+      cache.addAll(ASSETS.map((url) => new Request(url, { cache: 'reload' })))
+    )
   );
   self.skipWaiting();
 });
 
-// Activate: Alte Caches löschen
+// Activate: Alte Caches dieser App löschen
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
       Promise.all(
-        keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))
+        keys
+          .filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME)
+          .map((key) => caches.delete(key))
       )
     )
   );
   self.clients.claim();
 });
 
-// Fetch: Cache-First Strategie
+// Fetch: Netzwerk zuerst, offline oder bei langsamer Verbindung aus dem Cache
 self.addEventListener('fetch', (event) => {
-  event.respondWith(
-    caches.match(event.request).then((cached) => {
-      return cached || fetch(event.request).then((response) => {
-        // Nur erfolgreiche Antworten cachen
-        if (response.status === 200) {
-          const clone = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
-        }
-        return response;
-      });
-    })
-  );
+  const { request } = event;
+  if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
+
+  const network = fetch(request, { cache: 'no-cache' }).then(async (response) => {
+    if (response.status === 200) {
+      const cache = await caches.open(CACHE_NAME);
+      await cache.put(request, response.clone());
+    }
+    return response;
+  });
+  event.waitUntil(network.catch(() => {}));
+  event.respondWith(networkFirst(request, network));
 });
+
+async function networkFirst(request, network) {
+  const timeout = new Promise((resolve) => setTimeout(resolve, NETWORK_TIMEOUT_MS));
+  const response = await Promise.race([network.catch(() => null), timeout]);
+  if (response && response.ok) return response;
+
+  const cached = await caches.match(request);
+  return cached || network;
+}

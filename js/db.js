@@ -1,8 +1,11 @@
 // IndexedDB-Wrapper für Vokabeltrainer Fortschritt
 
+import { todayStr } from './leitner.js';
+
 const DB_NAME = 'vokabeltrainer';
 const DB_VERSION = 1;
 const STORE_NAME = 'progress';
+const LEARNING_DAYS_KEY = 'vokabeltrainer-lerntage';
 
 let db = null;
 
@@ -69,7 +72,7 @@ export async function saveBulkProgress(entries) {
 }
 
 export async function initializeAllProgress(vocabList) {
-  const today = new Date().toISOString().split('T')[0];
+  const today = todayStr();
   const entries = vocabList.map(v => ({
     vokabel_id: v.id,
     box: 1,
@@ -87,7 +90,7 @@ export async function initializeAllProgress(vocabList) {
 }
 
 export async function resetProgress(vocabList, theme) {
-  const today = new Date().toISOString().split('T')[0];
+  const today = todayStr();
   const toReset = theme
     ? vocabList.filter(v => v.thema === theme)
     : vocabList;
@@ -103,4 +106,33 @@ export async function resetProgress(vocabList, theme) {
 
   await saveBulkProgress(entries);
   return entries;
+}
+
+// --- Lerntage (für den Streak) ---
+
+export function loadLearningDays() {
+  try {
+    return JSON.parse(localStorage.getItem(LEARNING_DAYS_KEY)) || [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveLearningDay() {
+  const days = loadLearningDays();
+  const today = todayStr();
+  if (days.includes(today)) return;
+  try {
+    localStorage.setItem(LEARNING_DAYS_KEY, JSON.stringify([...days, today]));
+  } catch {
+    // Ohne localStorage zählt der Streak nur über die Vokabeln
+  }
+}
+
+export function clearLearningDays() {
+  try {
+    localStorage.removeItem(LEARNING_DAYS_KEY);
+  } catch {
+    // nichts zu löschen
+  }
 }
