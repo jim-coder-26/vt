@@ -6,7 +6,7 @@ import { BOX_INTERVALS, todayStr, addDays } from './leitner.js';
 
 export const ROUND_SIZE = 20;
 
-function shuffle(array) {
+export function shuffle(array) {
   const arr = [...array];
   for (let i = arr.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
@@ -75,7 +75,7 @@ function normalize(text) {
     .replace(/^(to|the|an|a) (?=.)/, '');
 }
 
-function editDistance(a, b) {
+export function editDistance(a, b) {
   let previous = Array.from({ length: b.length + 1 }, (_, j) => j);
   for (let i = 1; i <= a.length; i++) {
     const current = [i];

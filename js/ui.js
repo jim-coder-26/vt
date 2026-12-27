@@ -22,7 +22,7 @@ const THEME_COLORS = {
   Reisen: '#4CAF50'
 };
 
-function escapeHtml(text) {
+export function escapeHtml(text) {
   const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
   return text.replace(/[&<>"']/g, c => entities[c]);
 }

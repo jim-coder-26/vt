@@ -1,0 +1,131 @@
+/* Ergänzungen für den Japanischkurs (Grundlage: style.css) */
+
+.jp-word {
+  font-size: 2.1rem;
+  font-weight: 700;
+  color: #fff;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.jp-kana {
+  margin-top: 6px;
+  font-size: 1.2rem;
+}
+
+.jp-romaji {
+  margin-top: 6px;
+  font-size: 1.05rem;
+  color: var(--text-secondary);
+}
+
+.card-hint {
+  margin-top: 8px;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+.card-answer {
+  margin-top: 20px;
+  padding-top: 20px;
+  border-top: 1px solid rgba(255,255,255,0.15);
+}
+
+.btn-pair {
+  display: flex;
+  gap: 10px;
+  width: 100%;
+}
+
+.settings {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+}
+
+.setting {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+}
+
+.setting select {
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 14px;
+  font: inherit;
+  font-size: 1rem;
+  color: var(--text-primary);
+  background: var(--bg-secondary);
+  border: 1px solid rgba(255,255,255,0.2);
+  border-radius: var(--radius);
+}
+
+.info-text {
+  color: var(--text-secondary);
+  line-height: 1.5;
+  text-align: center;
+}
+
+.notice {
+  width: 100%;
+  padding: 14px 16px;
+  border: 1px solid var(--warning);
+  border-radius: var(--radius);
+  line-height: 1.5;
+}
+
+.notice.error {
+  border-color: var(--wrong);
+}
+
+.notice.success {
+  border-color: var(--correct);
+}
+
+.file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.file-input:focus-visible + .btn {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+.word-list {
+  width: 100%;
+  background: var(--bg-card);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+}
+
+.word-list summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.word-group {
+  margin-top: 16px;
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+}
+
+.word-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid rgba(255,255,255,0.08);
+  overflow-wrap: anywhere;
+}
+
+.word-row small {
+  display: block;
+  color: var(--text-secondary);
+}
