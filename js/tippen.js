@@ -1,4 +1,4 @@
-// Übungsmodus "Eintippen": englische Übersetzung selbst schreiben.
+// Aktives Üben: englische Übersetzung schreiben, bauen oder sprechen.
 // Der Stand liegt als Feld "tippen" im Fortschrittseintrag der Vokabel und ist
 // unabhängig von der Multiple-Choice-Box. So lassen sich auch gelernte Wörter üben.
 

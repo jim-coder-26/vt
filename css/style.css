@@ -746,3 +746,168 @@ h4 {
   background: rgba(255,255,255,0.15);
   border-radius: 2px;
 }
+
+/* --- Aktiv üben: Bausteine, Sprechen, Lückensätze --- */
+
+.practice-heading {
+  margin: 8px 0 0;
+  text-align: center;
+}
+
+.practice-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  width: 100%;
+}
+
+.practice-grid .btn {
+  padding: 14px 8px;
+}
+
+.practice-grid .btn:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+
+.method-tabs {
+  display: flex;
+  width: 100%;
+  padding: 4px;
+  background: var(--bg-secondary);
+  border-radius: var(--radius);
+}
+
+.method-tab {
+  flex: 1;
+  min-height: 44px;
+  font: inherit;
+  font-size: 0.95rem;
+  color: var(--text-secondary);
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.method-tab[aria-pressed="true"] {
+  background: var(--bg-card-hover);
+  color: #fff;
+  font-weight: 600;
+}
+
+.practice-input {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.tiles-answer,
+.tiles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.tiles-answer {
+  min-height: 72px;
+  padding: 10px;
+  border: 2px dashed rgba(255,255,255,0.25);
+  border-radius: var(--radius);
+}
+
+.tiles-prefix {
+  font-size: 1.2rem;
+  color: var(--text-secondary);
+}
+
+.tiles-placeholder {
+  color: var(--text-secondary);
+}
+
+.tile {
+  min-width: 48px;
+  min-height: 48px;
+  padding: 10px 14px;
+  font: inherit;
+  font-size: 1.2rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  background: var(--bg-card);
+  border: 1px solid rgba(255,255,255,0.2);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.tile:disabled {
+  opacity: 0.2;
+}
+
+.tile-chosen {
+  background: var(--bg-card-hover);
+}
+
+.speak-status {
+  min-height: 48px;
+  text-align: center;
+  line-height: 1.5;
+}
+
+.btn-speak.listening {
+  opacity: 1;
+  background: var(--danger);
+}
+
+.practice-input .btn-text {
+  color: var(--text-secondary);
+}
+
+.speak-note {
+  font-size: 0.8rem;
+  line-height: 1.4;
+  text-align: center;
+  color: var(--text-secondary);
+}
+
+.gap-intro {
+  text-align: center;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.gap-theme {
+  justify-content: space-between;
+}
+
+.gap-sentence {
+  font-size: 1.3rem;
+  font-weight: 600;
+  line-height: 1.6;
+  color: #fff;
+}
+
+.gap {
+  display: inline-block;
+  width: 5em;
+  border-bottom: 3px solid var(--accent);
+}
+
+.gap-solution {
+  color: var(--accent);
+}
+
+.method-tab:focus-visible,
+.tile:focus-visible,
+.btn:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 2px;
+}

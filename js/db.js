@@ -71,39 +71,27 @@ export async function saveBulkProgress(entries) {
   });
 }
 
-export async function initializeAllProgress(vocabList) {
+export function createProgressEntry(vocab) {
   const today = todayStr();
-  const entries = vocabList.map(v => ({
-    vokabel_id: v.id,
+  const entry = {
+    vokabel_id: vocab.id,
     box: 1,
     letzte_wiederholung: today,
     naechste_wiederholung: today,
     richtig_gesamt: 0,
     falsch_gesamt: 0
-  }));
-  await saveBulkProgress(entries);
-  const map = new Map();
-  for (const entry of entries) {
-    map.set(entry.vokabel_id, entry);
-  }
-  return map;
+  };
+  // Nach dem Zurücksetzen darf der alte Stand ersetzter Wörter nicht zurückkommen
+  if (vocab.ersetzt) entry.uebernommen = [...vocab.ersetzt];
+  return entry;
 }
 
 export async function resetProgress(vocabList, theme) {
-  const today = todayStr();
   const toReset = theme
     ? vocabList.filter(v => v.thema === theme)
     : vocabList;
 
-  const entries = toReset.map(v => ({
-    vokabel_id: v.id,
-    box: 1,
-    letzte_wiederholung: today,
-    naechste_wiederholung: today,
-    richtig_gesamt: 0,
-    falsch_gesamt: 0
-  }));
-
+  const entries = toReset.map(createProgressEntry);
   await saveBulkProgress(entries);
   return entries;
 }

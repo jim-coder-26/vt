@@ -1,7 +1,8 @@
 // Vokabeltrainer PWA - Haupt-App
 
 import {
-  initDB, loadAllProgress, saveProgress, initializeAllProgress, resetProgress,
+  initDB, loadAllProgress, saveProgress, saveBulkProgress,
+  createProgressEntry, resetProgress,
   loadLearningDays, saveLearningDay, clearLearningDays
 } from './db.js';
 import {
@@ -10,14 +11,27 @@ import {
   getStatistics, getThemeStatistics, getDailyRecommendation,
   checkMilestone
 } from './leitner.js';
+import { reconcileProgress } from './lernstand.js';
 import { generateQuestion } from './quiz.js';
 import {
   getTypingCounts, getTypingRound, getAcceptedAnswers,
   checkTypedAnswer, applyTypingResult, getTypingStatistics
 } from './tippen.js';
+import { buildPools, createPuzzle, checkPuzzle, getBuiltText } from './bausteine.js';
+import {
+  isSpeechSupported, startListening, stopListening, checkSpokenAnswer
+} from './sprechen.js';
+import {
+  getGapCounts, getGapRound, getGapOptions, getGapStatistics, parseSentence, isBuildStage
+} from './luecken.js';
+import { loadGapProgress, saveGapProgress, deleteGapProgress } from './db-luecken.js';
+import {
+  renderPracticeButtons, renderPracticeScreen, renderPuzzle, renderSpeaking,
+  renderGapSelection, renderGapScreen, renderGapOptions, renderGapFeedback
+} from './ui-ueben.js';
 import {
   renderMainMenu, renderThemeSelection, renderLearningScreen,
-  renderFeedback, renderTypingScreen, renderTypingFeedback,
+  renderFeedback, renderTypingForm, renderTypingFeedback,
   renderSessionComplete, renderProgressDashboard,
   renderResetDialog, renderConfirmDialog, renderLoading
 } from './ui.js';
@@ -26,6 +40,11 @@ import {
 let allVocab = [];
 let progressMap = new Map();
 let session = null;
+let syllables = {};
+let tilePools = { silben: [], woerter: [] };
+let gapSentences = [];
+let gapProgress = new Map();
+let useDictation = !isSpeechSupported(); // Handytastatur statt Spracherkennung
 let todayStats = { correct: 0, wrong: 0 };
 let pendingResetTheme = null;
 
@@ -44,9 +63,11 @@ async function init() {
 
     progressMap = await loadAllProgress();
 
-    if (progressMap.size === 0) {
-      progressMap = await initializeAllProgress(allVocab);
-    }
+    const { progress, changed } = reconcileProgress(allVocab, progressMap, createProgressEntry);
+    progressMap = progress;
+    if (changed.length > 0) await saveBulkProgress(changed);
+
+    await loadPracticeData();
 
     showMainMenu();
   } catch (err) {
@@ -60,19 +81,43 @@ async function init() {
   }
 }
 
+// Fehlt hier etwas, laufen die übrigen Übungen trotzdem
+async function loadPracticeData() {
+  const loadJson = async (url, fallback) => {
+    try {
+      const response = await fetch(url);
+      return response.ok ? await response.json() : fallback;
+    } catch {
+      return fallback;
+    }
+  };
+  [syllables, gapSentences] = await Promise.all([
+    loadJson('data/silben.json', {}),
+    loadJson('data/luecken.json', [])
+  ]);
+  tilePools = buildPools(allVocab.map(v => v.englisch), syllables);
+  try {
+    gapProgress = await loadGapProgress();
+  } catch {
+    gapSentences = []; // ohne Speicher keine Lückensätze
+  }
+}
+
 // --- Screen Navigation ---
 
 function showMainMenu() {
+  stopListening();
   session = null;
   const stats = getStatistics(allVocab, progressMap);
   const dueCount = getDueCount(allVocab, progressMap);
   const streak = getStreak(progressMap, loadLearningDays());
   const recommendation = getDailyRecommendation(dueCount);
   if (stats.gelernt === stats.total) {
-    recommendation.recommendation = 'Alle Vokabeln gelernt! Übe sie jetzt aktiv mit Eintippen.';
+    recommendation.recommendation = 'Alle Vokabeln gelernt! Übe sie jetzt aktiv.';
   }
   const typingCounts = getTypingCounts(allVocab, progressMap);
-  app.innerHTML = renderMainMenu(stats, dueCount, streak, recommendation, typingCounts);
+  app.innerHTML = renderMainMenu(stats, dueCount, streak, recommendation, typingCounts,
+    renderPracticeButtons(gapSentences.length > 0));
 }
 
 function showThemeSelection() {
@@ -82,7 +127,7 @@ function showThemeSelection() {
     dueCount: getDueCount(allVocab, progressMap, value),
     typing: getTypingCounts(allVocab, progressMap, value)
   }));
-  app.innerHTML = renderThemeSelection(themes);
+  app.innerHTML = renderThemeSelection(themes, renderPracticeButtons(false));
 }
 
 function startLearning(theme) {
@@ -110,7 +155,7 @@ function startLearning(theme) {
   showQuestion();
 }
 
-function startTyping(theme) {
+function startPractice(theme, method) {
   const queue = getTypingRound(allVocab, progressMap, theme);
 
   if (queue.length === 0) {
@@ -119,7 +164,8 @@ function startTyping(theme) {
   }
 
   session = {
-    mode: 'typing',
+    mode: 'practice',
+    method,
     theme,
     queue,
     currentIndex: 0,
@@ -150,9 +196,14 @@ function showQuestion() {
 
   const vocab = session.queue[session.currentIndex];
 
-  if (session.mode === 'typing') {
-    session.typing = { answered: false, retried: false, previous: null };
-    showTypingInput();
+  if (session.mode === 'practice') {
+    session.typing = { answered: false, retried: false, previous: null, heard: '' };
+    session.puzzle = null;
+    showPracticeInput();
+    return;
+  }
+  if (session.mode === 'gaps') {
+    showGapQuestion();
     return;
   }
 
@@ -206,18 +257,125 @@ async function handleAnswer(selectedIndex) {
   );
 }
 
-// --- Eintippen ---
+// --- Aktiv üben (Bausteine, Sprechen, Eintippen) ---
 
-function showTypingInput(retryInput = null) {
-  app.innerHTML = renderTypingScreen(
-    session.queue[session.currentIndex],
-    session.currentIndex,
-    session.queue.length,
-    retryInput
+function showPracticeInput(retryInput = null) {
+  const vocab = session.queue[session.currentIndex];
+  let content;
+
+  if (session.method === 'bausteine') {
+    session.puzzle = session.puzzle || createPuzzle(vocab.englisch, syllables, tilePools);
+    content = renderPuzzle(session.puzzle);
+  } else if (session.method === 'sprechen' && !useDictation) {
+    content = renderSpeaking('idle');
+  } else {
+    const note = session.method === 'sprechen'
+      ? 'Tippe auf das Mikrofon deiner Handytastatur und sag das Wort. Die Tastatur muss auf Englisch stehen.'
+      : '';
+    content = renderTypingForm(retryInput, note);
+  }
+
+  app.innerHTML = renderPracticeScreen(
+    vocab, session.currentIndex, session.queue.length, session.method, content
   );
+
   const field = document.querySelector('.typing-input');
-  field.focus();
-  field.setSelectionRange(field.value.length, field.value.length);
+  if (field) {
+    field.focus();
+    field.setSelectionRange(field.value.length, field.value.length);
+  }
+}
+
+function switchMethod(method) {
+  if (!session || !session.typing || session.typing.answered) return;
+  stopListening();
+  useDictation = !isSpeechSupported(); // Spracherkennung nach einem Fehler neu versuchen
+  session.method = method;
+  showPracticeInput();
+}
+
+// Nur den Eingabebereich neu zeichnen, damit der Bildschirm ruhig bleibt
+function updatePracticeInput(html) {
+  const area = document.querySelector('[data-practice-input]');
+  if (area) area.innerHTML = html;
+}
+
+function updatePuzzle(hint) {
+  updatePracticeInput(renderPuzzle(
+    session.puzzle, hint, session.mode === 'gaps' ? 'gap-unknown' : 'typing-unknown'
+  ));
+}
+
+function changeTiles(change) {
+  if (!session || !session.puzzle) return;
+  change(session.puzzle.chosen);
+  updatePuzzle();
+}
+
+function checkTiles() {
+  if (!session || !session.puzzle) return;
+  const { puzzle } = session;
+  const isGap = session.mode === 'gaps';
+  const accepted = isGap
+    ? [puzzle.answer]
+    : getAcceptedAnswers(session.queue[session.currentIndex], allVocab);
+  const result = checkPuzzle(puzzle, accepted);
+
+  // Richtige Bausteine in falscher Reihenfolge: ein zweiter Versuch
+  if (result === 'close' && !puzzle.retried) {
+    puzzle.retried = true;
+    updatePuzzle('Fast! Die Bausteine stimmen, nur die Reihenfolge noch nicht.');
+    return;
+  }
+
+  const built = getBuiltText(puzzle);
+  if (isGap) finishGapAnswer(result === 'correct', built);
+  else finishPracticeAnswer(result === 'correct', built, false);
+}
+
+// --- Sprechen ---
+
+const SPEECH_MESSAGES = {
+  'no-speech': 'Ich habe nichts gehört. Versuch es noch einmal.',
+  network: 'Die Spracherkennung braucht Internet. Du kannst auch auf Bausteine wechseln.'
+};
+
+function speak() {
+  if (!session || !session.typing || session.typing.answered) return;
+  const { typing } = session;
+  const vocab = session.queue[session.currentIndex];
+  updatePracticeInput(renderSpeaking('starting'));
+
+  startListening({
+    onStart: () => updatePracticeInput(renderSpeaking('listening', 'Sprich jetzt.')),
+    onResult: (alternatives) => {
+      if (checkSpokenAnswer(alternatives, getAcceptedAnswers(vocab, allVocab))) {
+        finishPracticeAnswer(true, alternatives[0]);
+        return;
+      }
+      // Die Erkennung kann sich irren, deshalb zählt das noch nicht als falsch
+      typing.heard = alternatives[0] || '';
+      updatePracticeInput(renderSpeaking(
+        'idle', typing.heard ? 'Das passt noch nicht.' : SPEECH_MESSAGES['no-speech'], typing.heard
+      ));
+    },
+    onError: (code) => {
+      if (code === 'aborted') {
+        updatePracticeInput(renderSpeaking('idle'));
+      } else if (SPEECH_MESSAGES[code]) {
+        updatePracticeInput(renderSpeaking('idle', SPEECH_MESSAGES[code]));
+      } else {
+        // Mikrofon gesperrt oder Erkennung nicht verfügbar
+        dictateWithKeyboard();
+      }
+    }
+  });
+}
+
+function dictateWithKeyboard() {
+  stopListening();
+  useDictation = true;
+  showPracticeInput();
 }
 
 async function handleTypedAnswer(input) {
@@ -231,12 +389,21 @@ async function handleTypedAnswer(input) {
   // Bei einem Tippfehler gibt es einen zweiten Versuch
   if (result === 'close' && !typing.retried) {
     typing.retried = true;
-    showTypingInput(input);
+    showPracticeInput(input);
     return;
   }
 
+  await finishPracticeAnswer(result === 'correct', input);
+}
+
+async function finishPracticeAnswer(isCorrect, input, canOverride = true) {
+  const { typing } = session;
+  if (typing.answered) return;
+  stopListening();
   typing.answered = true;
-  const isCorrect = result === 'correct';
+
+  const vocab = session.queue[session.currentIndex];
+  const accepted = getAcceptedAnswers(vocab, allVocab);
   const progress = progressMap.get(vocab.id);
   typing.previous = progress.tippen;
   progress.tippen = applyTypingResult(typing.previous, isCorrect);
@@ -245,7 +412,7 @@ async function handleTypedAnswer(input) {
   session.stats[key]++;
   todayStats[key]++;
 
-  app.innerHTML = renderTypingFeedback(isCorrect, input, accepted, vocab);
+  app.innerHTML = renderTypingFeedback(isCorrect, input, accepted, vocab, canOverride);
 
   await saveProgress(progress);
   saveLearningDay();
@@ -267,6 +434,72 @@ async function overrideTypedAnswer() {
   await saveProgress(progress);
 }
 
+// --- Lückensätze ---
+
+function showGapSelection() {
+  const themes = [['Business', 'Beruf'], ['Reisen', 'Reisen'], ['', 'Gemischt']];
+  app.innerHTML = renderGapSelection(themes.map(([value, label]) => ({
+    value, label, counts: getGapCounts(gapSentences, gapProgress, value)
+  })));
+}
+
+function startGaps(theme) {
+  const queue = getGapRound(gapSentences, gapProgress, theme);
+  if (queue.length === 0) {
+    showNoVocabMessage();
+    return;
+  }
+  session = { mode: 'gaps', theme, queue, currentIndex: 0, stats: { correct: 0, wrong: 0 } };
+  showQuestion();
+}
+
+function showGapQuestion() {
+  const sentence = session.queue[session.currentIndex];
+  const parts = parseSentence(sentence);
+  session.gapAnswered = false;
+  session.puzzle = null;
+  session.options = null;
+
+  let content;
+  if (isBuildStage(gapProgress.get(sentence.id))) {
+    session.puzzle = createPuzzle(parts.answer, syllables, tilePools);
+    content = renderPuzzle(session.puzzle, '', 'gap-unknown');
+  } else {
+    session.options = getGapOptions(sentence);
+    content = renderGapOptions(session.options);
+  }
+  app.innerHTML = renderGapScreen(
+    sentence, parts, session.currentIndex, session.queue.length, content
+  );
+}
+
+async function finishGapAnswer(isCorrect, input) {
+  if (!session || session.mode !== 'gaps' || session.gapAnswered) return;
+  session.gapAnswered = true;
+
+  const sentence = session.queue[session.currentIndex];
+  const entry = { id: sentence.id, ...applyTypingResult(gapProgress.get(sentence.id), isCorrect) };
+  gapProgress.set(sentence.id, entry);
+
+  const key = isCorrect ? 'correct' : 'wrong';
+  session.stats[key]++;
+  todayStats[key]++;
+
+  app.innerHTML = renderGapFeedback(isCorrect, input, sentence, parseSentence(sentence));
+
+  await saveGapProgress(entry);
+  saveLearningDay();
+}
+
+function handleGapOption(index) {
+  if (!session || !session.options) return;
+  const chosen = session.options[index];
+  const { answer } = parseSentence(session.queue[session.currentIndex]);
+  finishGapAnswer(chosen === answer, chosen);
+}
+
+// --- Ablauf ---
+
 function nextQuestion() {
   if (!session) return;
   session.currentIndex++;
@@ -278,13 +511,15 @@ function nextQuestion() {
 }
 
 function showSessionComplete() {
+  stopListening();
   if (!session) {
     showMainMenu();
     return;
   }
-  const canRepeatTyping = session.mode === 'typing'
-    && getTypingRound(allVocab, progressMap, session.theme).length > 0;
-  app.innerHTML = renderSessionComplete(session.stats.correct, session.stats.wrong, canRepeatTyping);
+  const canRepeat =
+    (session.mode === 'practice' && getTypingRound(allVocab, progressMap, session.theme).length > 0)
+    || (session.mode === 'gaps' && getGapRound(gapSentences, gapProgress, session.theme).length > 0);
+  app.innerHTML = renderSessionComplete(session.stats.correct, session.stats.wrong, canRepeat);
 }
 
 function showProgressDashboard() {
@@ -293,7 +528,10 @@ function showProgressDashboard() {
   const streak = getStreak(progressMap, loadLearningDays());
   const themeStats = getThemeStatistics(allVocab, progressMap);
   const typingStats = getTypingStatistics(progressMap);
-  app.innerHTML = renderProgressDashboard(stats, boxDist, streak, todayStats, themeStats, typingStats);
+  const gapStats = getGapStatistics(gapSentences, gapProgress);
+  app.innerHTML = renderProgressDashboard(
+    stats, boxDist, streak, todayStats, themeStats, typingStats, gapStats
+  );
 }
 
 function showResetDialog() {
@@ -314,6 +552,12 @@ async function executeReset() {
   for (const entry of resetEntries) {
     progressMap.set(entry.vokabel_id, entry);
   }
+
+  const gapIds = gapSentences
+    .filter(({ thema }) => !pendingResetTheme || thema === pendingResetTheme)
+    .map(({ id }) => id);
+  await deleteGapProgress(gapIds);
+  for (const id of gapIds) gapProgress.delete(id);
 
   if (!pendingResetTheme) clearLearningDays();
 
@@ -342,16 +586,48 @@ app.addEventListener('click', (e) => {
       startLearning(theme);
       break;
     }
-    case 'start-typing':
-      startTyping('');
-      break;
-    case 'start-theme-typing': {
+    case 'start-practice': {
+      // Auf der Themenseite gilt das gewählte Thema, im Hauptmenü alle
       const checked = document.querySelector('input[name="theme"]:checked');
-      startTyping(checked ? checked.value : '');
+      startPractice(checked ? checked.value : '', btn.dataset.method);
       break;
     }
     case 'repeat-typing':
-      startTyping(session ? session.theme : '');
+      if (session && session.mode === 'gaps') startGaps(session.theme);
+      else if (session) startPractice(session.theme, session.method);
+      break;
+    case 'switch-method':
+      switchMethod(btn.dataset.method);
+      break;
+    case 'add-tile':
+      changeTiles(chosen => chosen.push(parseInt(btn.dataset.index)));
+      break;
+    case 'remove-tile':
+      changeTiles(chosen => chosen.splice(parseInt(btn.dataset.position), 1));
+      break;
+    case 'check-puzzle':
+      checkTiles();
+      break;
+    case 'speak':
+      speak();
+      break;
+    case 'speak-reveal':
+      finishPracticeAnswer(false, session.typing.heard);
+      break;
+    case 'speak-keyboard':
+      dictateWithKeyboard();
+      break;
+    case 'show-gaps':
+      showGapSelection();
+      break;
+    case 'start-gaps':
+      startGaps(btn.dataset.theme);
+      break;
+    case 'gap-answer':
+      handleGapOption(parseInt(btn.dataset.index));
+      break;
+    case 'gap-unknown':
+      finishGapAnswer(false, '');
       break;
     case 'typing-unknown':
       handleTypedAnswer('');
@@ -413,6 +689,12 @@ document.addEventListener('keydown', (e) => {
         return;
       }
     }
+  }
+
+  // Lückensätze: 1-4
+  if (session && session.options && !session.gapAnswered && /^[1-4]$/.test(e.key)) {
+    handleGapOption(parseInt(e.key) - 1);
+    return;
   }
 
   // Enter for "Weiter"

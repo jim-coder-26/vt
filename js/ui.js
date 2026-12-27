@@ -1,4 +1,5 @@
 // UI-Rendering - Alle Screens des Vokabeltrainers
+// (Bausteine, Sprechen und Lückensätze: ui-ueben.js)
 
 const BOX_LABELS = {
   1: 'Box 1 (täglich)',
@@ -27,10 +28,22 @@ export function escapeHtml(text) {
   return text.replace(/[&<>"']/g, c => entities[c]);
 }
 
-export function renderMainMenu(stats, dueCount, streak, recommendation, typingCounts) {
-  // Sind keine Karten fällig, ist Eintippen der naheliegende nächste Schritt
+export function renderSessionProgress(current, total) {
+  const progressPercent = total > 0 ? Math.round(current / total * 100) : 0;
+  return `
+      <div class="progress-section">
+        <div class="progress-text">${current + 1} / ${total}</div>
+        <div class="progress-bar">
+          <div class="progress-fill" style="width: ${progressPercent}%"></div>
+        </div>
+      </div>
+  `;
+}
+
+// practiceButtons: Knöpfe der aktiven Übungen aus ui-ueben.js
+export function renderMainMenu(stats, dueCount, streak, recommendation, typingCounts, practiceButtons) {
+  // Sind keine Karten fällig, ist aktives Üben der naheliegende nächste Schritt
   const learnClass = dueCount > 0 ? 'btn-primary btn-large' : 'btn-secondary';
-  const typingClass = dueCount > 0 ? 'btn-secondary' : 'btn-primary btn-large';
 
   return `
     <div class="screen main-menu">
@@ -43,7 +56,7 @@ export function renderMainMenu(stats, dueCount, streak, recommendation, typingCo
           <span class="stat-value accent">${dueCount}</span>
         </div>
         <div class="stat-row">
-          <span>Eintippen</span>
+          <span>Aktiv üben</span>
           <span class="stat-value">${typingCounts.due} fällig, ${typingCounts.fresh} neu</span>
         </div>
         <div class="stat-row">
@@ -63,7 +76,8 @@ export function renderMainMenu(stats, dueCount, streak, recommendation, typingCo
 
       <div class="menu-buttons">
         <button class="btn ${learnClass}" data-action="start-learning">Lernen starten</button>
-        <button class="btn ${typingClass}" data-action="start-typing">Eintippen üben</button>
+        <h3 class="practice-heading">Aktiv üben</h3>
+        ${practiceButtons}
         <button class="btn btn-secondary" data-action="show-themes">Thema wählen</button>
         <button class="btn btn-secondary" data-action="show-progress">Fortschritt anzeigen</button>
         <button class="btn btn-danger-outline" data-action="show-reset">Fortschritt zurücksetzen</button>
@@ -72,13 +86,13 @@ export function renderMainMenu(stats, dueCount, streak, recommendation, typingCo
   `;
 }
 
-export function renderThemeSelection(themes) {
+export function renderThemeSelection(themes, practiceButtons) {
   const themeRows = themes.map(t => `
     <label class="theme-option">
       <input type="radio" name="theme" value="${t.value}" ${t.value === '' ? 'checked' : ''}>
       <div class="theme-card">
         <span class="theme-name">${t.label}</span>
-        <span class="theme-due">${t.dueCount} fällig<br>Eintippen: ${t.typing.due} fällig, ${t.typing.fresh} neu</span>
+        <span class="theme-due">${t.dueCount} fällig<br>Aktiv: ${t.typing.due} fällig, ${t.typing.fresh} neu</span>
       </div>
     </label>
   `).join('');
@@ -91,7 +105,7 @@ export function renderThemeSelection(themes) {
       </div>
       <div class="button-row">
         <button class="btn btn-primary" data-action="start-theme-learning">Lernen starten</button>
-        <button class="btn btn-primary" data-action="start-theme-typing">Eintippen üben</button>
+        ${practiceButtons}
         <button class="btn btn-secondary" data-action="back-to-menu">Zurück</button>
       </div>
     </div>
@@ -99,8 +113,6 @@ export function renderThemeSelection(themes) {
 }
 
 export function renderLearningScreen(vocab, questionData, current, total) {
-  const progressPercent = total > 0 ? Math.round(current / total * 100) : 0;
-
   const answerButtons = questionData.answers.map((answer, i) => `
     <button class="btn btn-answer" data-action="answer" data-index="${i}">
       ${i + 1}. ${answer}
@@ -109,12 +121,7 @@ export function renderLearningScreen(vocab, questionData, current, total) {
 
   return `
     <div class="screen learning-screen">
-      <div class="progress-section">
-        <div class="progress-text">${current + 1} / ${total}</div>
-        <div class="progress-bar">
-          <div class="progress-fill" style="width: ${progressPercent}%"></div>
-        </div>
-      </div>
+      ${renderSessionProgress(current, total)}
 
       <div class="question-card">
         <div class="question-word">${questionData.question}</div>
@@ -166,26 +173,13 @@ export function renderFeedback(isCorrect, correctAnswer, selectedIndex, vocab, m
   `;
 }
 
-export function renderTypingScreen(vocab, current, total, retryInput = null) {
-  const progressPercent = total > 0 ? Math.round(current / total * 100) : 0;
+// note: Hinweis über dem Feld, etwa zum Diktieren
+export function renderTypingForm(retryInput = null, note = '') {
   const isRetry = retryInput !== null;
 
   return `
-    <div class="screen learning-screen">
-      <div class="progress-section">
-        <div class="progress-text">${current + 1} / ${total}</div>
-        <div class="progress-bar">
-          <div class="progress-fill" style="width: ${progressPercent}%"></div>
-        </div>
-      </div>
-
-      <div class="question-card">
-        <div class="question-word">${vocab.deutsch}</div>
-        <div class="question-meta">${vocab.wortart}</div>
-        <div class="question-example">${vocab.beispielsatz_de}</div>
-      </div>
-
       <form class="typing-form" data-form="typing">
+        ${note ? `<p class="speak-status">${note}</p>` : ''}
         ${isRetry ? '<div class="typing-hint" role="status">Fast richtig! Prüfe die Schreibweise.</div>' : ''}
         <input class="typing-input" name="answer" type="text" lang="en"
           aria-label="Englische Übersetzung" placeholder="Englische Übersetzung"
@@ -194,13 +188,10 @@ export function renderTypingScreen(vocab, current, total, retryInput = null) {
         <button type="submit" class="btn btn-primary btn-large">Prüfen</button>
         <button type="button" class="btn btn-secondary" data-action="typing-unknown">Weiß ich nicht</button>
       </form>
-
-      <button class="btn btn-text" data-action="end-session">Session beenden</button>
-    </div>
   `;
 }
 
-export function renderTypingFeedback(isCorrect, input, acceptedAnswers, vocab) {
+export function renderTypingFeedback(isCorrect, input, acceptedAnswers, vocab, canOverride = true) {
   const typedHtml = !isCorrect && input ? `
       <div class="correct-answer-display">
         <span class="answer-label">Deine Antwort:</span>
@@ -209,7 +200,7 @@ export function renderTypingFeedback(isCorrect, input, acceptedAnswers, vocab) {
   ` : '';
 
   // Synonyme, die nicht in der Liste stehen, kann nur der Lernende selbst bewerten
-  const overrideHtml = !isCorrect && input ? `
+  const overrideHtml = !isCorrect && input && canOverride ? `
       <button class="btn btn-secondary" data-action="typing-override">Meine Antwort stimmt auch</button>
   ` : '';
 
@@ -303,7 +294,7 @@ function renderBoxBars(boxDist) {
   }).join('');
 }
 
-export function renderProgressDashboard(stats, boxDist, streak, todayStats, themeStats, typingStats) {
+export function renderProgressDashboard(stats, boxDist, streak, todayStats, themeStats, typingStats, gapStats) {
   const todayTotal = todayStats.correct + todayStats.wrong;
   const todayRate = todayTotal > 0
     ? Math.round(todayStats.correct / todayTotal * 1000) / 10
@@ -333,11 +324,21 @@ export function renderProgressDashboard(stats, boxDist, streak, todayStats, them
       </div>
 
       <div class="dashboard-section">
-        <h3>Eintippen</h3>
+        <h3>Aktiv üben</h3>
         <div class="box-distribution">
           ${renderBoxBars(typingStats.boxes)}
           <div class="theme-detail">Geübt: ${typingStats.practiced}/${stats.total} | Erfolgsquote: ${typingStats.rate}%</div>
           <div class="theme-detail">Richtig: ${typingStats.correct} | Falsch: ${typingStats.wrong}</div>
+          <div class="theme-detail">Bausteine, Sprechen und Eintippen zählen zusammen.</div>
+        </div>
+      </div>
+
+      <div class="dashboard-section">
+        <h3>Lückensätze</h3>
+        <div class="box-distribution">
+          ${renderBoxBars(gapStats.boxes)}
+          <div class="theme-detail">Geübt: ${gapStats.practiced}/${gapStats.total} | Erfolgsquote: ${gapStats.rate}%</div>
+          <div class="theme-detail">Richtig: ${gapStats.correct} | Falsch: ${gapStats.wrong}</div>
         </div>
       </div>
 

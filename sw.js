@@ -1,7 +1,7 @@
 // Bei neuen oder entfernten Dateien ASSETS anpassen und die Versionsnummer erhöhen.
 // Geänderte Inhalte kommen auch ohne neue Versionsnummer an (Netzwerk zuerst).
 const CACHE_PREFIX = 'vokabeltrainer-';
-const CACHE_NAME = CACHE_PREFIX + 'v3';
+const CACHE_NAME = CACHE_PREFIX + 'v4';
 const NETWORK_TIMEOUT_MS = 4000;
 
 const ASSETS = [
@@ -9,11 +9,17 @@ const ASSETS = [
   './index.html',
   './css/style.css',
   './js/app.js',
+  './js/bausteine.js',
   './js/db.js',
+  './js/db-luecken.js',
   './js/leitner.js',
+  './js/lernstand.js',
+  './js/luecken.js',
   './js/quiz.js',
+  './js/sprechen.js',
   './js/tippen.js',
   './js/ui.js',
+  './js/ui-ueben.js',
   './japanisch/',
   './japanisch/index.html',
   './japanisch/manifest.json',
@@ -24,6 +30,8 @@ const ASSETS = [
   './js/japanisch/phasen.js',
   './js/japanisch/schrift.js',
   './js/japanisch/ui.js',
+  './data/luecken.json',
+  './data/silben.json',
   './data/vokabeln.json',
   './manifest.json',
   './icons/icon-192.png',

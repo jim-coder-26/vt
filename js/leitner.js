@@ -18,11 +18,11 @@ const MILESTONE_MESSAGES = {
   50: 'Halbzeit der ersten 100 – du machst das super!',
   100: 'Wow, 100 Vokabeln gelernt! Das ist beeindruckend!',
   250: '250 geschafft! Du bist auf dem besten Weg!',
-  500: 'Ein Drittel aller Vokabeln gelernt! Fantastisch!',
-  750: 'Die Hälfte ist geschafft! Bleib dran!',
+  500: '500 Vokabeln gelernt! Fantastisch!',
+  750: '750 Vokabeln gelernt! Bleib dran!',
   1000: '1000 Vokabeln! Du bist ein Lern-Profi!',
-  1250: 'Fast geschafft! Nur noch 250 Vokabeln!',
-  1500: 'ALLE 1500 Vokabeln gelernt! Herzlichen Glückwunsch!'
+  1250: '1250 Vokabeln gelernt! Weiter so!',
+  1500: '1500 Vokabeln gelernt! Herzlichen Glückwunsch!'
 };
 
 // Datum als JJJJ-MM-TT in Ortszeit (toISOString würde nach UTC umrechnen)
